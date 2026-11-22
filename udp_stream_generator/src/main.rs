@@ -1,13 +1,18 @@
 use anyhow::Result;
 use chrono::Utc;
 use memmap2::Mmap;
+use rand::distr::{Distribution, Uniform};
 use std::{
     fs::File,
+    thread,
     time::{Duration, Instant},
 };
 
 const ITCH_FILE_LOCATION: &str = "../ITCH/01302019.NASDAQ_ITCH50";
 const PACKET_SIZE: usize = 1400;
+const AVERAGE_THROUGHPUT: usize = 400_000; // Average number of messages being sent every second.
+const SPIKE_THROUGHPUT: usize = 1_000_000; // A spike in traffic.
+const SPIKE_ODDS: f32 = 0.1; // 10% of the time, a spike of traffic is reached.
 
 struct MoldUDP64 {
     session: [u8; 10],
@@ -30,15 +35,20 @@ fn main() -> Result<()> {
     let mut conn = crate::conn::Connection::new("127.0.0.1:8080", "127.0.0.1:8081")?;
 
     let mut message_count: u16 = 0;
-    let mut sequence_number: u64 = 0;
+    let mut sequence_number: u64 = 1;
 
     // sliding window
     let mut i: usize = 0;
     let mut j: usize = 0;
 
-    // Track number of packets sent per second:
+    // Track number of messages sent per second:
     let mut start = Instant::now();
-    let mut number_of_packets_sec: u64 = 0;
+    let mut number_of_messages_sec: usize = 0;
+
+    // Used to generate random numbers for deciding whether to create a spike in traffic or not
+    let mut rng = rand::rng();
+    let die_range = Uniform::try_from(1..=100).unwrap();
+    let mut throughput: usize = AVERAGE_THROUGHPUT;
 
     while j < raw_binary.len() {
         let length = match read_length_and_jump(j, raw_binary) {
@@ -63,23 +73,35 @@ fn main() -> Result<()> {
 
             conn.send_data(msg)?;
 
-            if start.elapsed() > Duration::from_secs(1) {
-                println!(
-                    "Number of packets sent per second: {}",
-                    number_of_packets_sec
-                );
-                number_of_packets_sec = 0;
-                start = Instant::now();
-            }
-
-            number_of_packets_sec += 1;
-            sequence_number += 1;
+            number_of_messages_sec += message_count as usize;
+            sequence_number += message_count as u64;
             message_count = 0;
             i = j;
         }
 
+        if start.elapsed() > Duration::from_secs(1) {
+            let roll = die_range.sample(&mut rng);
+
+            if (roll as f32 / 100.0) < SPIKE_ODDS {
+                throughput = SPIKE_THROUGHPUT;
+            } else {
+                throughput = AVERAGE_THROUGHPUT;
+            }
+
+            println!("Sent {} messages in 1 second", number_of_messages_sec);
+
+            number_of_messages_sec = 0;
+            start = Instant::now();
+        }
+
         message_count += 1;
         j += 2 + length;
+
+        if number_of_messages_sec > throughput {
+            while start.elapsed() < Duration::from_secs(1) {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
     }
 
     // handle the last packet:
@@ -144,21 +166,22 @@ mod conn {
         }
 
         pub fn send_data(&mut self, msg: Message) -> Result<()> {
-            self.convert_to_bytearr(msg);
+            let len = self.convert_to_bytearr(msg);
 
-            self.socket.send_to(&self.packet, self.dest1)?;
-            self.socket.send_to(&self.packet, self.dest2)?;
+            self.socket.send_to(&self.packet[..len], self.dest1)?;
+            self.socket.send_to(&self.packet[..len], self.dest2)?;
 
             Ok(())
         }
 
-        fn convert_to_bytearr(&mut self, msg: Message) {
-            self.packet = [0; PACKET_SIZE]; // Zero out the existing bytes.
-
+        // Writes the packet into the buffer and returns the number of bytes used.
+        fn convert_to_bytearr(&mut self, msg: Message) -> usize {
             self.packet[0..10].copy_from_slice(&msg.mold_udp_header.session);
             self.packet[10..18].copy_from_slice(&msg.mold_udp_header.sequence_number.to_be_bytes());
             self.packet[18..20].copy_from_slice(&msg.mold_udp_header.message_count.to_be_bytes());
             self.packet[20..msg.data.len() + 20].copy_from_slice(msg.data);
+
+            20 + msg.data.len()
         }
     }
 }
