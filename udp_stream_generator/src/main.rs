@@ -10,8 +10,8 @@ use std::{
 
 const ITCH_FILE_LOCATION: &str = "../ITCH/01302019.NASDAQ_ITCH50";
 const PACKET_SIZE: usize = 1400;
-const AVERAGE_THROUGHPUT: usize = 400_000; // Average number of messages being sent every second.
-const SPIKE_THROUGHPUT: usize = 1_000_000; // A spike in traffic.
+const AVERAGE_THROUGHPUT: usize = 4_000; // Average number of messages being sent every second.
+const SPIKE_THROUGHPUT: usize = 40_000; // A spike in traffic.
 const SPIKE_ODDS: f32 = 0.1; // 10% of the time, a spike of traffic is reached.
 
 struct MoldUDP64 {
@@ -72,7 +72,6 @@ fn main() -> Result<()> {
             };
 
             conn.send_data(msg)?;
-
             number_of_messages_sec += message_count as usize;
             sequence_number += message_count as u64;
             message_count = 0;
