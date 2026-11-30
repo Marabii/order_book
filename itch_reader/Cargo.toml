@@ -17,3 +17,16 @@ arbitrary-int = "2.2.0"
 overflow-checks = true
 debug = true
 
+[dev-dependencies]
+criterion = { version = "0.8.2", features = ["html_reports"] }
+hdrhistogram = "7.6.0"
+quanta = "0.13.0"
+
+
+[[bench]]
+name = "micro"
+harness = false
+
+[[bench]]
+name = "replay_latency"
+harness = false

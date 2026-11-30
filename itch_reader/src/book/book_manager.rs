@@ -32,6 +32,25 @@ impl BookManager {
         }
     }
 
+    /// Number of resting orders currently tracked.
+    pub fn live_orders(&self) -> usize {
+        self.orders.len()
+    }
+
+    /// Number of stocks that have an order book (i.e. seen in a Stock Directory message).
+    pub fn active_books(&self) -> usize {
+        self.order_book.iter().filter(|b| b.is_some()).count()
+    }
+
+    /// Total number of non-empty price levels across all books, both sides.
+    pub fn price_levels(&self) -> usize {
+        self.order_book
+            .iter()
+            .flatten()
+            .map(|b| b.bids.len() + b.asks.len())
+            .sum()
+    }
+
     pub fn apply(&mut self, message: Message) -> Result<(), BookError> {
         match message.itch_message {
             ItchMessage::StockDirectory { stock_directory } => {
